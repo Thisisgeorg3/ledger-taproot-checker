@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taproot exposure checker</title>
+<meta name="claude:search" content="A checker for the December 2026 Ledger Bitcoin app Taproot nonce flaw. Paste Bitcoin addresses and it reads their public history from a block explorer, counts Taproot key-path signatures, looks for repeated nonces and rates each address. Plain white page with black type and red warnings, like a timetable.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--amber:light-dark(#b35c00,#f0a040);--ok:light-dark(#1d6b3a,#5cc489)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:0 20px 64px}
+header{border-top:10px solid var(--ink);padding:28px 0 8px}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-stretch:112%;font-weight:800;margin:0 0 12px;max-width:20ch}
+h2{font-size:22px;font-stretch:112%;font-weight:800;margin:40px 0 10px;border-top:3px solid var(--ink);padding-top:10px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:18px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:24px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+label{font-weight:700;display:block;margin-bottom:6px}
+textarea,input{width:100%;font:16px/1.4 ui-monospace,Menlo,monospace;padding:12px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:0}
+textarea{min-height:150px;resize:vertical}
+textarea:focus,input:focus,button:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button{font:700 16px Archivo,sans-serif;min-height:44px;padding:0 22px;border:0;background:var(--red);color:#fff;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.5;cursor:wait}
+button.ghost{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+.small{font-size:14px;color:var(--grey)}
+.facts{list-style:none;padding:0;margin:0}
+.facts li{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
+.facts b{font-size:30px;font-stretch:112%;line-height:1;color:var(--red)}
+#status{min-height:24px;margin-top:10px;font-size:14px;color:var(--grey)}
+.card{border-top:3px solid var(--ink);padding:16px 0 20px;display:grid;grid-template-columns:170px minmax(0,1fr);gap:20px}
+@media(max-width:640px){.card{grid-template-columns:minmax(0,1fr)}}
+.verdict{font-size:26px;font-weight:800;font-stretch:112%;line-height:1.05}
+.v-critical,.v-high{color:var(--red)}.v-moderate{color:var(--amber)}.v-low,.v-none{color:var(--ok)}.v-error{color:var(--grey)}
+.addr{font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere;margin:0 0 8px}
+.nums{display:flex;flex-wrap:wrap;gap:8px 28px;margin:8px 0 12px}
+.nums div{display:flex;flex-direction:column}
+.nums strong{font-size:24px;font-stretch:112%}
+.nums span{font-size:13px;color:var(--grey)}
+.bar{height:10px;background:var(--line);position:relative;margin:4px 0 14px;max-width:520px}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--red)}
+.advice{margin:0;padding-left:18px}
+.advice li{margin-bottom:4px}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:700}
+a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+code{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){.card{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Did the Ledger Taproot flaw expose your bitcoin?</h1>
+<p class="lede">Ledger's Bitcoin app before 2.6.0 drew Taproot signing nonces straight from the device's random-number generator instead of the BIP-340 method. Enough signatures from one Taproot address can let an attacker work out its private key. Paste addresses below to see how much each one has signed.</p>
+</header>
+
+<div class="grid">
+<section>
+<form id="f">
+<label for="addrs">Bitcoin addresses, one per line</label>
+<textarea id="addrs" spellcheck="false" autocomplete="off" placeholder="bc1p…"></textarea>
+<button id="go" type="submit">Check addresses</button>
+<button id="ex" type="button" class="ghost">Load sample addresses</button>
+</form>
+<div id="status" role="status" aria-live="polite"></div>
+<p class="small"><strong style="color:var(--red)">This tool never asks for your recovery phrase, private keys or a signature.</strong> It only reads public addresses. Any site or person asking for your 24 words is a scam.</p>
+<details>
+<summary>Settings and privacy</summary>
+<p class="small">Addresses are looked up on a public block explorer. That explorer sees your IP address and the addresses you check, and can link them. For privacy, point this at your own mempool or Esplora server, or use Tor.</p>
+<label for="api">Esplora API base URL</label>
+<input id="api" value="https://mempool.space/api" spellcheck="false">
+<label for="thr" style="margin-top:12px">Signature threshold for high risk</label>
+<input id="thr" type="number" min="1" value="55">
+</details>
+</section>
+
+<section>
+<ul class="facts">
+<li><b>&lt;2.6.0</b><span>Ledger Bitcoin app versions affected. 2.6.0 shipped on 12 November 2026.</span></li>
+<li><b>bc1p</b><span>Only Taproot addresses. Native SegWit (bc1q), nested SegWit (3…) and legacy (1…) addresses are not affected. Neither is your recovery phrase.</span></li>
+<li><b>~55</b><span>Signed inputs per address that Galaxy Research used as the exposure line. The 22 addresses drained 1–10 December had each signed at least 61.</span></li>
+<li><b>Sent</b><span>Only addresses that spent are at risk. Taproot accounts that only received are safe.</span></li>
+</ul>
+</section>
+</div>
+
+<h2 id="rh" hidden>Results</h2>
+<div id="out"></div>
+
+<h2>What this check can and cannot tell you</h2>
+<p>It counts the Schnorr signatures each Taproot address has put on chain, flags any repeated nonce (R value), and splits signatures made before and after 2.6.0 shipped. That is the profile attackers are using.</p>
+<p>It cannot tell which wallet made a signature. Nothing on chain records the device or app version, so a high count is a match to the risk profile, not proof of a Ledger. Only you know whether you signed with a Ledger running an old Bitcoin app.</p>
+<p>Ledger says to treat the whole Taproot account as at risk once any of its addresses sent with an old app, and that moving to the next address in the same account is not enough. This tool checks the addresses you give it, so enter every address of the account you have used. A low count on one address does not clear the account.</p>
+<details>
+<summary>What to do if you are at risk</summary>
+<ol class="advice">
+<li>Update the Bitcoin app to 2.6.0 or later in Ledger Wallet, updating the device OS first if asked. Only update through Ledger Wallet.</li>
+<li>Move the Taproot funds today. Ledger recommends a new recovery phrase made on a device running 2.6.0. At least, use a different account or a native SegWit (bc1q) address.</li>
+<li>Original Nano S: it does not get 2.6.0. Send Taproot funds to a native SegWit (bc1q) account now, with a fee high enough to confirm fast, and do not use Taproot on the old account again.</li>
+<li>Check the destination address on the device screen before you approve.</li>
+<li>Ledger will never call or message you, or ask for your 24 words. Anyone who does is a scammer.</li>
+</ol>
+</details>
+<details>
+<summary>How the count works</summary>
+<p class="small">For each address the page pulls its transaction history from an Esplora API. Every input that spends from the address is one signature. A witness with one 64- or 65-byte element, plus an optional annex, is a key-path spend: the BIP-86 single-key kind that Ledger accounts make. Its first 32 bytes are the nonce point R; two equal R values from one key give the key away in a single step. Script-path spends are counted apart. Signatures in blocks before 12 Nov 2026 00:00 UTC are marked pre-patch. Very busy addresses are scanned up to 2,000 transactions.</p>
+</details>
+<p class="small" style="margin-top:24px">Sources: Ledger on X, 11 Dec 2026; Galaxy Research via <a href="https://crypto.news/ledger-bitcoin-wallet-flaw-could-expose-over-1200-btc-galaxy-warns/">crypto.news</a> and <a href="https://decrypt.co/384994/ledger-users-urged-to-move-taproot-bitcoin-after-researcher-flags-key-exposure-flaw">Decrypt</a>. Not financial advice. Open source, MIT licence: read the code before you trust it.</p>
+</main>
+
+<script>
+{
+const CUTOFF = Date.UTC(2026,10,12)/1000;
+const MAX_TX = 2000;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const btc = sats => (sats/1e8).toLocaleString(undefined,{maximumFractionDigits:8})+' BTC';
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const SAMPLES = ['bc1pcxscjjujzgwtq8mcw3s00yz45h2ux8q0pqpv3rzccrjzcn9gq5cqlc0u2u','bc1pd5zvhmyungdg97u76nwmuedyyzmk80jfc26ma6k3c7wy69ddavfq3lxdxd','bc1pwyqvxr6j8geztq9dha9lkphp39s4nkn9902ye860nkrwt3v4sp4sdts5nf','bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'];
+
+function kind(a){
+  if (/^bc1p[02-9ac-hj-np-z]{58}$/.test(a)) return 'taproot';
+  if (/^bc1q[02-9ac-hj-np-z]{38}([02-9ac-hj-np-z]{20})?$/.test(a)) return 'segwit';
+  if (/^3[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(a)) return 'nested';
+  if (/^1[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(a)) return 'legacy';
+  if (/^[xyzt]pub/.test(a)) return 'xpub';
+  return 'bad';
+}
+
+async function get(url){
+  for (let i=0;i<5;i++){
+    let r;
+    // A rate-limit reply often lacks CORS headers, so the browser reports it as a network error.
+    try { r = await fetch(url); } catch { await sleep(3000*(i+1)); continue; }
+    if (r.status===429){ await sleep(3000*(i+1)); continue; }
+    if (!r.ok) throw new Error('Explorer answered '+r.status+' for '+url.split('/api')[1]);
+    return r.json();
+  }
+  throw new Error('Could not reach the explorer, or it is rate limiting. Wait a minute and retry, or set your own server under Settings.');
+}
+
+async function scan(api, addr, onPage){
+  const info = await get(`${api}/address/${addr}`);
+  const cs = info.chain_stats, ms = info.mempool_stats;
+  const res = {info, balance: cs.funded_txo_sum-cs.spent_txo_sum+ms.funded_txo_sum-ms.spent_txo_sum,
+    received: cs.funded_txo_count+ms.funded_txo_count, spent: cs.spent_txo_count+ms.spent_txo_count,
+    key:0, keyPre:0, script:0, rs:new Map(), reused:[], txs:0, truncated:false, first:null, last:null};
+  if (res.spent===0) return res;
+  let page = await get(`${api}/address/${addr}/txs`);
+  const seen = new Set();
+  while (page.length){
+    let lastConfirmed = null;
+    for (const tx of page){
+      if (seen.has(tx.txid)) continue;
+      seen.add(tx.txid); res.txs++;
+      const t = tx.status.confirmed ? tx.status.block_time : Date.now()/1000;
+      if (tx.status.confirmed) lastConfirmed = tx.txid;
+      for (const v of tx.vin){
+        if (!v.prevout || v.prevout.scriptpubkey_address!==addr) continue;
+        const w = v.witness||[];
+        const hasAnnex = w.length>1 && w[w.length-1].startsWith('50');
+        const stack = hasAnnex ? w.slice(0,-1) : w;
+        if (stack.length===1 && (stack[0].length===128||stack[0].length===130)){
+          res.key++; if (t<CUTOFF) res.keyPre++;
+          res.first = Math.min(res.first??t,t); res.last = Math.max(res.last??t,t);
+          const R = stack[0].slice(0,64);
+          if (res.rs.has(R)) res.reused.push([res.rs.get(R),tx.txid]); else res.rs.set(R,tx.txid);
+        } else res.script++;
+      }
+    }
+    onPage(res);
+    if (res.txs>=MAX_TX){ res.truncated=true; break; }
+    if (!lastConfirmed || page.filter(t=>t.status.confirmed).length<25) break;
+    await sleep(250);
+    page = await get(`${api}/address/${addr}/txs/chain/${lastConfirmed}`);
+  }
+  return res;
+}
+
+function rate(r, thr){
+  if (r.reused.length) return ['critical','Key exposed',
+    'Two signatures from this address share a nonce. Anyone can compute its private key from public data. Move the funds now, whatever wallet you use.'];
+  if (r.key>=thr && r.keyPre<thr) return ['moderate','Check app version',
+    `This address has made ${r.key} key-path signatures, but only ${r.keyPre} before Bitcoin app 2.6.0 shipped on 12 Nov 2026. If your Ledger was still on an older app when it signed the later ones, treat it as high risk and move the funds. If you had updated, the newer signatures are safe.`];
+  if (r.key>=thr) return ['high','High risk',
+    `This address has made ${r.key} key-path signatures, at or above the ~${thr} that put addresses in the exposed group. If any were made with a Ledger Bitcoin app older than 2.6.0, assume the key can be recovered and move the funds today.`];
+  if (r.key>0) return ['moderate','Move if Ledger',
+    `This address has signed ${r.key} time${r.key>1?'s':''}, below the ~${thr} threshold for this address alone. Ledger still treats the whole Taproot account as at risk if it ever sent with an app older than 2.6.0. If that was you, move the account's funds.`];
+  if (r.script>0) return ['low','Script-path only',
+    'This address only spent through script paths, which Ledger single-key accounts do not use. It does not match the risk profile.'];
+  if (r.received>0) return ['none','Not at risk',
+    'This address has only received. Ledger says receive-only Taproot accounts are not at risk, as long as no other address in the same account sent with an old app.'];
+  return ['none','No history','This address has never been used on chain.'];
+}
+
+function fmtDate(t){ return t ? new Date(t*1000).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}) : '–'; }
+
+function card(addr, body){ return `<article class="card"><div>${body[0]}</div><div><p class="addr">${esc(addr)}</p>${body[1]}</div></article>`; }
+
+function render(addr, r, thr, done){
+  if (!done) return card(addr,[`<div class="verdict v-error">Scanning…</div>`,`<p class="small">${r.txs} transactions read, ${r.key} signatures so far</p>`]);
+  const [cls, title, text] = rate(r, thr);
+  const pct = Math.min(100, r.key/thr*100*0.66);
+  const extra = [];
+  if (r.truncated) extra.push(`Scan stopped at ${MAX_TX} transactions; the true count is at least what is shown.`);
+  if (r.reused.length) extra.push('Repeated R in: '+r.reused.slice(0,3).map(p=>p.map(x=>`<code>${esc(x.slice(0,12))}…</code>`).join(' & ')).join('; '));
+  return card(addr,[`<div class="verdict v-${cls}">${title}</div>`,
+    `<div class="nums">
+      <div><strong>${r.key}</strong><span>key-path signatures</span></div>
+      <div><strong>${r.keyPre}</strong><span>before 2.6.0 shipped</span></div>
+      <div><strong>${btc(r.balance)}</strong><span>balance now</span></div>
+      <div><strong>${fmtDate(r.first)}</strong><span>first signed</span></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i style="width:${pct}%"></i><u style="left:66%"></u></div>
+    <p>${text}</p>${extra.map(e=>`<p class="small">${e}</p>`).join('')}
+    ${r.script?`<p class="small">${r.script} script-path spends not counted.</p>`:''}`]);
+}
+
+function staticCard(addr, k){
+  const m = {segwit:['none','Not affected','Native SegWit (bc1q) addresses are not affected by this flaw.'],
+    nested:['none','Not affected','Nested SegWit (3…) addresses are not affected by this flaw.'],
+    legacy:['none','Not affected','Legacy (1…) addresses are not affected by this flaw.'],
+    xpub:['error','Use addresses','This tool takes addresses, not extended public keys. In Ledger Wallet, open the Taproot account and copy each address it has used.'],
+    bad:['error','Not recognised','This is not a mainnet Bitcoin address. Check for typos or missing characters.']}[k];
+  return card(addr,[`<div class="verdict v-${m[0]}">${m[1]}</div>`,`<p>${m[2]}</p>`]);
+}
+
+$('ex').addEventListener('click',()=>{ $('addrs').value = SAMPLES.join('\n'); $('addrs').focus(); });
+
+$('f').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const api = $('api').value.trim().replace(/\/+$/,'');
+  const thr = Math.max(1, parseInt($('thr').value,10)||55);
+  const list = [...new Set($('addrs').value.split(/[\s,]+/).map(s=>s.trim()).filter(Boolean))].slice(0,50);
+  if (!list.length){ $('status').textContent='Enter at least one address.'; return; }
+  try { localStorage.setItem('tc-api', api); } catch {}
+  $('go').disabled = true; $('rh').hidden = false;
+  const out = $('out'); out.innerHTML = '';
+  const slots = list.map(()=>{ const d=document.createElement('div'); out.appendChild(d); return d; });
+  for (let i=0;i<list.length;i++){
+    const raw = list[i], a = /^(bc1|BC1)/.test(raw) ? raw.toLowerCase() : raw, k = kind(a);
+    $('status').textContent = `Checking ${i+1} of ${list.length}…`;
+    if (k!=='taproot'){ slots[i].innerHTML = staticCard(a,k); continue; }
+    try {
+      const r = await scan(api, a, p => slots[i].innerHTML = render(a,p,thr,false));
+      slots[i].innerHTML = render(a,r,thr,true);
+    } catch(err){
+      slots[i].innerHTML = card(a,[`<div class="verdict v-error">Lookup failed</div>`,`<p>${esc(err.message)}</p>`]);
+    }
+  }
+  $('status').textContent = `Checked ${list.length} address${list.length>1?'es':''}.`;
+  $('go').disabled = false;
+});
+
+try { const s = localStorage.getItem('tc-api'); if (s) $('api').value = s; } catch {}
+}
+</script>
+</body>
+</html>
