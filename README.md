@@ -2,7 +2,7 @@
 
 A free, open-source page that checks whether a Bitcoin Taproot (`bc1p…`) address fits the risk profile of the December 2026 Ledger Bitcoin app nonce flaw.
 
-**▶ Use it:** `https://<your-github-username>.github.io/ledger-taproot-checker/`
+**▶ Use it:** https://thisisgeorg3.github.io/ledger-taproot-checker/
 **Or offline:** download [`index.html`](index.html) and open it in your browser.
 
 > [!WARNING]
@@ -62,8 +62,8 @@ Then open http://localhost:8000. Opening `index.html` directly from disk should 
 ## Deploy your own copy
 
 1. Fork or push this repo to GitHub.
-2. Go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
-3. Push to `main`. The workflow in `.github/workflows/pages.yml` publishes the page.
+2. Go to **Settings → Pages → Build and deployment**, set **Source** to **Deploy from a branch**, and pick `main` and `/ (root)`.
+3. Every push to `main` republishes the page.
 
 ## Sources
 
